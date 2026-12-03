@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+TestResults/
+coverage/
+.env
+.env.*
+!.env.example
+.tools/
+.validation/
