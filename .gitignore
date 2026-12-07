@@ -1,17 +1,54 @@
+# Compilação
 **/bin/
 **/obj/
+publish/
+artifacts/
+*.nupkg
+
+# IDEs e arquivos de usuário
 .vs/
+.vscode/
 .idea/
 *.user
 *.suo
+
+# Bancos SQLite locais
 *.db
 *.db-*
 *.sqlite
 *.sqlite-*
+src/TaskFlow.API/data/
+
+# Testes e cobertura
 TestResults/
 coverage/
+*.trx
+*.coverage
+coverage*.xml
+
+# Logs
+*.log
+logs/
+
+# Segredos, senhas e tokens (use GitHub Secrets / GITHUB_TOKEN)
 .env
 .env.*
 !.env.example
+appsettings.*.local.json
+secrets.json
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Artefatos temporários (imagens exportadas, relatórios de segurança locais)
+*.tar
+trivy-*.json
+trivy-*.txt
+nuget-vulnerabilities.*
+*.tmp
+*.bak
+
+# Ferramentas locais
 .tools/
 .validation/

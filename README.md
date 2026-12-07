@@ -1,71 +1,54 @@
 # TaskFlow
 
-API REST de gerenciamento de tarefas para o trabalho acadêmico de Integração DevOps. O backend privilegia simplicidade, separação de responsabilidades e facilidade de evolução pelos demais integrantes da equipe.
+API REST de gerenciamento de tarefas desenvolvida para o trabalho acadêmico da disciplina **Integração DevOps**. O projeto reúne backend em ASP.NET Core, testes automatizados, Docker, pipeline CI/CD no GitHub Actions, verificações de segurança (DevSecOps) e publicação da imagem no GitHub Container Registry (GHCR).
 
-## Tecnologias e requisitos
+## Sumário
 
-- C#, ASP.NET Core e .NET 10 (SDK 10; runtime ASP.NET Core 10 para execução).
-- Entity Framework Core 10.0.14, SQLite e Swagger/OpenAPI com Swashbuckle 6.6.2.
-- ILogger e Health Checks nativos do ASP.NET Core; Git para versionamento.
-- Acesso ao NuGet na primeira restauração e permissão de escrita no diretório do banco.
+- [Tecnologias](#tecnologias)
+- [Estrutura](#estrutura)
+- [Endpoints](#endpoints)
+- [Execução local (.NET)](#execução-local-net)
+- [Testes automatizados](#testes-automatizados)
+- [Docker](#docker)
+- [GitHub Flow: branches e Pull Requests](#github-flow-branches-e-pull-requests)
+- [CI/CD](#cicd)
+- [DevSecOps](#devsecops)
+- [Publicação no GHCR e deploy](#publicação-no-ghcr-e-deploy)
+- [Rollback](#rollback)
+- [Demonstração de falha e correção](#demonstração-de-falha-e-correção)
+- [Logs e Health Check](#logs-e-health-check)
+- [Comandos essenciais da apresentação](#comandos-essenciais-da-apresentação)
+- [Integrante 2 — Git, CI e testes automatizados](#integrante-2--git-ci-e-testes-automatizados)
+- [Integrante 3 — Docker, CD, DevSecOps e observabilidade](#integrante-3--docker-cd-devsecops-e-observabilidade)
+- [Configurações manuais no GitHub](#configurações-manuais-no-github)
+- [Evidências](#evidências)
+
+## Tecnologias
+
+- C#, ASP.NET Core e .NET 10; Entity Framework Core 10 com SQLite; Swagger (Swashbuckle).
+- xUnit e `Microsoft.AspNetCore.Mvc.Testing` para testes automatizados.
+- `ILogger` (logs JSON no console) e Health Checks nativos do ASP.NET Core.
+- Docker (multi-stage) e Docker Compose.
+- GitHub Actions (CI/CD), Trivy e auditoria NuGet (DevSecOps), GHCR (registro de imagens), Dependabot.
 
 ## Estrutura
 
 ```text
-TaskFlow/
-├── src/TaskFlow.API/
-│   ├── Controllers/     # HTTP e códigos de resposta
-│   ├── Models/          # TaskItem e enums
-│   ├── DTOs/            # Contratos de entrada e saída
-│   ├── Services/        # Regras de negócio e tratamento de exceções
-│   ├── Interfaces/      # ITaskService
-│   ├── Data/            # AppDbContext e mapeamento EF
-│   ├── Migrations/      # Migration inicial e snapshot
-│   ├── Program.cs
-│   ├── appsettings.json
-│   └── TaskFlow.API.csproj
-├── tests/               # Reservado, sem testes nesta entrega
-├── TaskFlow.sln
-├── .gitignore
-└── README.md
+.
+├── .github/
+│   ├── workflows/
+│   │   ├── ci.yml          # Pipeline principal: CI -> Segurança -> CD
+│   │   ├── security.yml    # Reutilizável: NuGet + Trivy
+│   │   └── cd.yml          # Reutilizável: publicação no GHCR (somente main)
+│   └── dependabot.yml      # Atualizações semanais (NuGet, Actions, Docker)
+├── src/TaskFlow.API/       # API (Controllers, Services, Models, DTOs, Data, Migrations)
+├── tests/TaskFlow.Tests/   # Testes xUnit
+├── scripts/demo-failure.ps1# Falha controlada para a apresentação
+├── Dockerfile
+├── compose.yaml
+└── TaskFlow.sln
 ```
 
-## Execução
-
-Na raiz do projeto:
-
-```sh
-dotnet restore TaskFlow.sln
-dotnet build TaskFlow.sln --no-restore
-dotnet run --project src/TaskFlow.API --no-build --urls http://localhost:5080
-```
-
-Swagger: http://localhost:5080/swagger
-
-Health check: http://localhost:5080/health
-
-As migrations são aplicadas automaticamente antes de aceitar requisições. O banco padrão é `src/TaskFlow.API/data/taskflow.db` ao usar o comando acima. Caminhos relativos são resolvidos a partir do content root da aplicação. Bancos e ferramentas locais não são versionados.
-
-### Ambiente usado nesta entrega
-
-Neste computador, o SDK 10.0.302 está em `%USERPROFILE%\.dotnet`, fora do PATH. Na raiz do projeto, execute em PowerShell:
-
-```powershell
-& "$env:USERPROFILE\.dotnet\dotnet.exe" restore TaskFlow.sln
-& "$env:USERPROFILE\.dotnet\dotnet.exe" build TaskFlow.sln --no-restore
-& "$env:USERPROFILE\.dotnet\dotnet.exe" run --project src/TaskFlow.API --no-build --urls http://localhost:5080
-```
-
-No WSL, instale o SDK .NET 10 para Linux e execute:
-
-```bash
-cd /mnt/c/Users/pedro.estevam/Documents/TaskFlow
-dotnet restore TaskFlow.sln
-dotnet build TaskFlow.sln --no-restore
-dotnet run --project src/TaskFlow.API --no-build --urls http://0.0.0.0:5080
-```
-
-A instalação Windows não substitui o SDK Linux. O runtime .NET 8 antigo em `.tools` não é mais necessário. `.tools` permanece ignorado pelo Git.
 ## Endpoints
 
 | Método | Rota | Respostas |
@@ -77,119 +60,339 @@ A instalação Windows não substitui o SDK Linux. O runtime .NET 8 antigo em `.
 | DELETE | `/api/tasks/{id}` | 204, 404, 409 |
 | PATCH | `/api/tasks/{id}/complete` | 200, 404, 409 |
 | GET | `/health` | 200 saudável, 503 indisponível |
+| GET | `/api/version` | 200 com nome, versão e SHA do commit |
 
-GET aceita os filtros opcionais `status=Pending` e `priority=High`, inclusive combinados: `/api/tasks?status=Pending&priority=High`. A listagem é ordenada por Id. A versão inicial não possui paginação.
+GET aceita os filtros opcionais `status=Pending` e `priority=High`, inclusive combinados: `/api/tasks?status=Pending&priority=High`.
 
-## Exemplos JSON
-
-Criar (`POST /api/tasks`, Content-Type: application/json):
+Criar (`POST /api/tasks`):
 
 ```json
-{
-  "title": "Documentar o backend",
-  "description": "Preparar a apresentação acadêmica",
-  "priority": "High"
-}
+{ "title": "Documentar o backend", "description": "Preparar a apresentação", "priority": "High" }
 ```
-
-`description` e `priority` são opcionais na criação. Não envie `status`, Id ou datas; propriedades desconhecidas são rejeitadas.
 
 Atualizar (`PUT /api/tasks/1`):
 
 ```json
-{
-  "title": "Documentar o backend",
-  "description": "Revisar exemplos HTTP",
-  "status": "InProgress",
-  "priority": "Medium"
-}
+{ "title": "Documentar o backend", "description": "Revisar exemplos", "status": "InProgress", "priority": "Medium" }
 ```
 
-PUT exige título; descrição omitida vira null, prioridade omitida vira Medium, e status omitido/null preserva o status atual. Tarefas concluídas podem ter título, descrição e prioridade editados, mantendo Status e CompletedAt.
+Concluir: `PATCH /api/tasks/1/complete`, sem corpo.
 
-Concluir: `PATCH /api/tasks/1/complete`, sem corpo. Exemplo de resposta:
+Erros utilizam ProblemDetails (`application/problem+json`). Exceções inesperadas retornam 500 sem detalhes internos.
 
-```json
-{
-  "id": 1,
-  "title": "Documentar o backend",
-  "description": "Revisar exemplos HTTP",
-  "status": "Completed",
-  "priority": "Medium",
-  "createdAt": "2026-12-03T12:00:00Z",
-  "updatedAt": "2026-12-03T12:10:00Z",
-  "completedAt": "2026-12-03T12:10:00Z"
-}
-```
+### Regras de negócio
 
-Erros utilizam ProblemDetails (`application/problem+json`); validações do binding podem incluir `errors`. Exceções inesperadas retornam 500 sem detalhes internos. Logs de operações incluem apenas o Id, sem título ou descrição.
-
-Logs estruturados são emitidos como JSON no console via ILogger, sem depender do Event Log do Windows.
-
-## Regras de negócio
-
-- Título obrigatório, aparado nas extremidades, com 3 a 100 caracteres após trim; somente espaços é inválido.
+- Título obrigatório, com 3 a 100 caracteres após remover espaços das extremidades.
 - Descrição opcional com até 500 caracteres.
-- Nova tarefa sempre Pending; prioridade padrão Medium.
-- Status: Pending, InProgress, Completed. Prioridade: Low, Medium, High.
-- JSON usa nomes dos enums; números e valores desconhecidos são rejeitados. Filtros também validam valores definidos.
-- Conclusão ocorre exclusivamente via PATCH, preenchendo CompletedAt e UpdatedAt em UTC.
-- Concluir novamente ou reabrir tarefa concluída retorna 409. PUT pode alternar Pending/InProgress.
-- Atualizações preenchem UpdatedAt. Datas lidas do SQLite também são marcadas como UTC.
-- Recursos inexistentes retornam 404; conflito de alteração concorrente de status retorna 409.
-- Regras ficam em TaskService; ITaskService permite isolar controllers, e TimeProvider permite controlar o relógio em futuros testes. Serviços podem ser exercitados com SQLite em memória e conexão aberta, sem repositórios artificiais.
+- Nova tarefa sempre `Pending`; prioridade padrão `Medium`.
+- Status: `Pending`, `InProgress`, `Completed`. Prioridade: `Low`, `Medium`, `High`.
+- Conclusão somente via `PATCH`; concluir novamente ou reabrir tarefa concluída retorna 409.
+- Recursos inexistentes retornam 404.
 
-## Configuração e variáveis de ambiente
+## Execução local (.NET)
 
-| Configuração | Variável | Padrão |
-| --- | --- | --- |
-| ConnectionStrings:DefaultConnection | `ConnectionStrings__DefaultConnection` | `Data Source=data/taskflow.db` |
-| Swagger:Enabled | `Swagger__Enabled` | `true` para demonstração |
-| URLs do servidor | `ASPNETCORE_URLS` | padrão do host; use 5080 conforme exemplo |
-| Ambiente | `ASPNETCORE_ENVIRONMENT` | Production |
-| Logging:LogLevel:Default | `Logging__LogLevel__Default` | Information |
+Requisito: SDK .NET 10.
 
-Exemplo PowerShell:
-
-```powershell
-$env:ConnectionStrings__DefaultConnection = 'Data Source=C:/dados/taskflow.db'
-$env:Swagger__Enabled = 'true'
+```bash
+dotnet restore
+dotnet build
 dotnet run --project src/TaskFlow.API --urls http://localhost:5080
 ```
 
-Para futura execução em Docker, pode-se configurar `Data Source=/data/taskflow.db` e montar um volume gravável em `/data`, junto com `ASPNETCORE_URLS=http://+:8080`. Swagger pode ser habilitado ou desabilitado em qualquer ambiente. `/health` utiliza HealthCheckService e o check EF Core para verificar conectividade com o banco, sem expor exceções na resposta.
+Swagger: http://localhost:5080/swagger. As migrations são aplicadas automaticamente na inicialização; o banco local fica em `src/TaskFlow.API/data/taskflow.db` (não versionado).
 
-A inicialização automática de migrations atende à demonstração com uma instância; a equipe deve definir a coordenação de migrations antes de escalar para múltiplas instâncias. SQLite mantém o escopo acadêmico simples.
+### Configuração por variáveis de ambiente
 
-Para criar migrations futuras, com a ferramenta EF 10 instalada:
+| Configuração | Variável | Padrão |
+| --- | --- | --- |
+| Conexão SQLite | `ConnectionStrings__DefaultConnection` | `Data Source=data/taskflow.db` (Docker: `/data/taskflow.db`) |
+| Swagger | `Swagger__Enabled` | `true` |
+| Porta HTTP (Docker) | `ASPNETCORE_HTTP_PORTS` | `8080` |
+| Ambiente | `ASPNETCORE_ENVIRONMENT` | `Production` |
+| Nível de log | `Logging__LogLevel__Default` | `Information` |
 
-```sh
-dotnet tool install --global dotnet-ef --version 10.0.14
-dotnet ef migrations add NomeDaAlteracao --project src/TaskFlow.API
+## Testes automatizados
+
+Projeto `tests/TaskFlow.Tests` (xUnit), incluído na solução. Cada teste de regra de negócio usa um banco SQLite **em memória** próprio; os testes HTTP sobem a API com um arquivo SQLite temporário. O banco da aplicação nunca é usado.
+
+```bash
+dotnet test
 ```
 
-## Testes automatizados — a implementar pela equipe
+| Teste | O que verifica |
+| --- | --- |
+| `CreateAsync_ValidTask_ReturnsPendingTaskWithId` | Criar tarefa válida (status inicial `Pending`) |
+| `CreateAsync_WithoutTitle_ThrowsBadRequestAndDoesNotSave` (3 casos) | Impedir tarefa sem título (`null`, vazio, espaços) |
+| `GetByIdAsync_NonexistentTask_ThrowsNotFound` | Buscar tarefa inexistente (404) |
+| `UpdateAsync_ExistingTask_ChangesFieldsAndSetsUpdatedAt` | Atualizar tarefa |
+| `CompleteAsync_PendingTask_MarksAsCompleted` | Concluir tarefa (e 409 ao concluir de novo) |
+| `DeleteAsync_ExistingTask_RemovesIt` | Excluir tarefa |
+| `Health_WhenDatabaseIsAvailable_Returns200Healthy` | `GET /health` |
+| `Version_ReturnsApplicationNameAndVersion` | `GET /api/version` |
+| `PostTask_WithoutTitle_Returns400` | Validação via HTTP |
 
-Reservado para xUnit, cobertura e instruções de execução. Nenhum teste automatizado foi incluído.
+## Docker
 
-Validação original em .NET 8, realizada em 03/12/2026: restore e build sem avisos/erros; migration aplicada no primeiro início e reinício idempotente; ausência de alterações pendentes no modelo; criação com 201 e Location; GET, PUT e PATCH com 200; DELETE com 204; filtros combinados; datas UTC; defaults Pending/Medium; entradas inválidas com 400; recursos inexistentes com 404; conclusão repetida, conclusão via PUT e reabertura com 409; Swagger UI e documento OpenAPI acessíveis; health check com banco Healthy. API executada com runtime ASP.NET Core 8.0.34. Não foram realizados testes automatizados, testes de carga, simulação de indisponibilidade do banco ou execução em Docker.
+A imagem usa build multi-stage (`sdk:10.0` → `aspnet:10.0`), compila em Release, expõe a porta 8080, executa com o usuário não root `app` e grava o SQLite no volume `/data`.
 
-Validação após atualização para .NET 10: restore e build sem avisos/erros; execução no runtime ASP.NET Core 10.0.10; banco existente inicializado sem novas migrations; modelo sem alterações pendentes com EF Core 10.0.14; CRUD, filtros, erros 400/404/409, Swagger UI, OpenAPI e health check validados por HTTP. Execução no WSL não foi validada nesta atualização.
+```bash
+docker build -t taskflow:local .
+docker compose up -d
+docker compose ps
+docker compose logs
+```
 
-## CI/CD — a implementar pela equipe
+- Swagger: http://localhost:8080/swagger
+- Health: http://localhost:8080/health
+- Versão: http://localhost:8080/api/version
 
-Reservado para GitHub Actions e critérios de aprovação.
+Não é necessário criar arquivo `.env`: o `compose.yaml` define valores padrão. A imagem é escolhida pela variável `TASKFLOW_IMAGE` (padrão `taskflow:local`). O banco fica no volume nomeado `taskflow_taskflow-data`, preservado em `docker compose up -d --force-recreate` e em `docker compose down`. **Somente `docker compose down -v` apaga os dados.**
 
-## Segurança / DevSecOps — a implementar pela equipe
+Opcional: para que a imagem local exiba o commit em `/api/version`, use `docker build --build-arg GIT_SHA=$(git rev-parse HEAD) -t taskflow:local .` (sem isso, o commit aparece como `unknown`). No pipeline, o SHA é sempre informado.
 
-Reservado para Trivy e gestão de vulnerabilidades. Sem credenciais no código.
+## GitHub Flow: branches e Pull Requests
 
-## Docker — a implementar pela equipe
+1. `main` é sempre estável e é a única branch que publica imagens.
+2. Todo trabalho é feito em uma branch curta a partir da `main`: `feature/<nome>`, `fix/<nome>` ou `hotfix/<nome>`.
+3. Cada push na branch executa o CI e a Segurança (sem publicar nada).
+4. Abre-se um Pull Request para `main`; o pipeline roda novamente sobre o PR.
+5. Com o pipeline verde (e revisão de um colega), o PR é mergeado. O push resultante na `main` executa CI → Segurança → CD e publica a imagem.
 
-Reservado para Dockerfile, Compose, volumes e publicação no GHCR.
+## CI/CD
 
-## Implantação e rollback — a implementar pela equipe
+Estrutura escolhida: **um único pipeline disparado** (`.github/workflows/ci.yml`, nome "CI/CD"), que chama os workflows reutilizáveis `security.yml` e `cd.yml`. A ordem é garantida por `needs`, sem execuções duplicadas:
 
-Reservado para deploy local, versionamento de imagens e rollback. Sem push ou implantação remota nesta entrega.
+```text
+push / pull_request
+      │
+      ▼
+CI - Build, testes e artefato ──► Segurança (NuGet + Trivy) ──► CD - Publicar no GHCR
+   (ci.yml)                          (security.yml)                (cd.yml, só push na main)
+```
 
+Gatilhos: push em `main`, `feature/**`, `fix/**`, `hotfix/**`, `demo/**`; pull requests para `main`; execução manual.
 
+**CI** (job "CI - Build, testes e artefato"): checkout → setup do .NET 10 → `dotnet restore` → `dotnet build` (Release) → `dotnet test` → relatório dos testes (resumo da execução + artefato `test-results` com `.trx` e `.html`) → `dotnet publish` → artefato `taskflow-api-<sha>`. Erro de compilação ou teste interrompe o pipeline.
+
+**CD** (job "CD / Publicar imagem no GHCR"): só executa em push na `main`, depois que CI e Segurança passaram. Baixa o `.tar` da imagem aprovada pelo Trivy, confere que o ID é o mesmo escaneado, autentica no GHCR com `GITHUB_TOKEN` e publica as tags `latest` e `<SHA completo do commit>`. Branches de feature (incluindo `feature/demo-failure`) e PRs **nunca** publicam imagens.
+
+## DevSecOps
+
+Executado em todo push/PR (workflow `security.yml`), após o CI:
+
+| Verificação | Ferramenta | Bloqueia o pipeline quando | Relatório |
+| --- | --- | --- | --- |
+| Dependências NuGet vulneráveis (diretas e transitivas) | `dotnet list package --vulnerable` | houver vulnerabilidade High ou Critical | log + artefato `nuget-audit-report` |
+| Imagem Docker | Trivy (imagem oficial, versão fixada por digest) | houver HIGH/CRITICAL **com correção disponível** | log (tabela) + resumo + artefato `trivy-reports` |
+
+- Vulnerabilidades HIGH/CRITICAL **sem correção disponível** são listadas explicitamente no log, no resumo da execução e em `trivy-unfixed.txt`, com aviso, sem bloquear.
+- O Trivy escaneia o mesmo arquivo `.tar` que o CD publica: a imagem publicada é exatamente a imagem analisada.
+- Nenhuma credencial é armazenada nos workflows; o GHCR usa o `GITHUB_TOKEN` com permissão mínima (`packages: write` apenas no job de publicação).
+- O Dependabot (`.github/dependabot.yml`) abre PRs semanais para NuGet, GitHub Actions e imagens Docker, sem merge automático.
+- O `.gitignore` e o `.dockerignore` excluem `.env`, bancos SQLite, logs, `bin/obj`, resultados de testes e arquivos de chaves.
+
+## Publicação no GHCR e deploy
+
+Imagem: `ghcr.io/estevamtws/projeto-final-devops` (o nome é convertido para minúsculas no workflow).
+
+Tags publicadas em cada push aprovado na `main`:
+
+- `ghcr.io/estevamtws/projeto-final-devops:latest`
+- `ghcr.io/estevamtws/projeto-final-devops:<SHA completo do commit>`
+
+Deploy local da imagem publicada (PowerShell):
+
+```powershell
+$env:TASKFLOW_IMAGE="ghcr.io/estevamtws/projeto-final-devops:latest"
+docker compose pull
+docker compose up -d --force-recreate
+```
+
+Depois consulte http://localhost:8080/api/version: o campo `commit` mostra o SHA da imagem em execução. Para voltar à imagem local: `Remove-Item Env:TASKFLOW_IMAGE` e `docker compose up -d --force-recreate`.
+
+Em Bash, use `export TASKFLOW_IMAGE=...` e `unset TASKFLOW_IMAGE`.
+
+## Rollback
+
+O rollback consiste em executar uma imagem anterior do GHCR, identificada pelo SHA do commit (lista de tags em *Packages* → `projeto-final-devops` no GitHub):
+
+```powershell
+docker pull ghcr.io/estevamtws/projeto-final-devops:<SHA_ANTERIOR>
+$env:TASKFLOW_IMAGE="ghcr.io/estevamtws/projeto-final-devops:<SHA_ANTERIOR>"
+docker compose up -d --force-recreate
+```
+
+Confirme em http://localhost:8080/api/version que o `commit` mudou para `<SHA_ANTERIOR>`. Os dados continuam no volume.
+
+Requisitos e limitações:
+
+- É preciso ter **pelo menos duas imagens publicadas** (dois pushes aprovados na `main`).
+- As versões precisam ter **esquemas de banco compatíveis**. As migrations são aplicadas na inicialização e não são revertidas automaticamente; uma versão antiga pode não funcionar com um banco migrado por uma versão mais nova.
+
+## Demonstração de falha e correção
+
+O script `scripts/demo-failure.ps1` altera temporariamente uma regra de negócio real (nova tarefa criada como `InProgress` em vez de `Pending`), fazendo falhar o teste `CreateAsync_ValidTask_ReturnsPendingTaskWithId`. O script verifica se o diretório de trabalho está limpo, recusa a `main`, só executa na branch `feature/demo-failure`, informa o arquivo alterado e **não** faz commit nem push.
+
+Fluxo completo (PowerShell):
+
+```powershell
+git checkout -b feature/demo-failure
+.\scripts\demo-failure.ps1
+dotnet test
+git add .
+git commit -m "test: demonstrate pipeline failure"
+git push -u origin feature/demo-failure
+```
+
+No GitHub Actions: o job de CI falha em "Executar testes automatizados"; Segurança e CD são ignorados. Correção:
+
+```powershell
+git revert HEAD --no-edit
+dotnet test
+git push
+```
+
+Se o Windows bloquear o script ("execution of scripts is disabled"), execute antes, na mesma janela: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
+
+## Logs e Health Check
+
+- Logs estruturados em JSON via `ILogger`, no console do container: inicialização (com versão e commit), criação, atualização, conclusão e exclusão de tarefas (apenas o Id) e erros inesperados.
+- `GET /health` usa Health Checks nativos com verificação do banco (EF Core): 200 `Healthy` ou 503 `Unhealthy`, sem detalhes de exceções.
+
+```bash
+docker compose logs
+docker compose logs -f api
+```
+
+## Comandos essenciais da apresentação
+
+```powershell
+dotnet test
+docker build -t taskflow:local .
+docker compose up -d
+docker compose ps
+docker compose logs
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/tasks -ContentType "application/json" -Body '{"title":"Apresentar o TaskFlow"}'
+Invoke-RestMethod http://localhost:8080/api/tasks
+Invoke-RestMethod http://localhost:8080/health
+Invoke-RestMethod http://localhost:8080/api/version
+docker compose up -d --force-recreate
+Invoke-RestMethod http://localhost:8080/api/tasks
+```
+
+## Integrante 2 — Git, CI e testes automatizados
+
+Executar em PowerShell, na ordem:
+
+1. Clonar e testar localmente:
+
+```powershell
+git clone https://github.com/Estevamtws/Projeto-final-devops.git
+cd Projeto-final-devops
+dotnet restore
+dotnet build
+dotnet test
+```
+
+2. Criar a branch de demonstração e provocar a falha:
+
+```powershell
+git checkout main
+git pull
+git checkout -b feature/demo-failure
+.\scripts\demo-failure.ps1
+dotnet test
+git add .
+git commit -m "test: demonstrate pipeline failure"
+git push -u origin feature/demo-failure
+```
+
+3. No GitHub → **Actions** → execução "CI/CD" da branch `feature/demo-failure`: mostrar o job "CI - Build, testes e artefato" falhando em "Executar testes automatizados", o resumo com o teste que falhou e os jobs de Segurança/CD ignorados.
+
+4. Corrigir:
+
+```powershell
+git revert HEAD --no-edit
+dotnet test
+git push
+```
+
+5. Em **Actions**, mostrar a nova execução verde, o resumo dos testes e os artefatos `test-results` e `taskflow-api-<sha>`.
+
+6. No GitHub, abrir um **Pull Request** de `feature/demo-failure` para `main`, mostrar as verificações do PR passando e fazer o merge (GitHub Flow). O merge dispara o CD (parte do Integrante 3).
+
+## Integrante 3 — Docker, CD, DevSecOps e observabilidade
+
+Executar em PowerShell, na raiz do repositório, na ordem:
+
+1. Build e execução local:
+
+```powershell
+docker build -t taskflow:local .
+docker compose up -d
+docker compose ps
+docker compose logs
+```
+
+2. Abrir http://localhost:8080/swagger, http://localhost:8080/health e http://localhost:8080/api/version. Criar uma tarefa e mostrar os logs:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/tasks -ContentType "application/json" -Body '{"title":"Apresentar o TaskFlow"}'
+docker compose logs api
+```
+
+3. Mostrar a persistência dos dados após recriar o container:
+
+```powershell
+docker compose up -d --force-recreate
+Invoke-RestMethod http://localhost:8080/api/tasks
+```
+
+4. No GitHub → **Actions** → execução "CI/CD" da `main` (após o merge do Integrante 2): mostrar os jobs "Segurança / Dependências NuGet vulneráveis", "Segurança / Imagem Docker (Trivy)" (tabela do Trivy, vulnerabilidades sem correção, artefato `trivy-reports`) e "CD / Publicar imagem no GHCR". Depois mostrar o pacote em **Packages** com as tags `latest` e SHA.
+
+5. Deploy da imagem publicada:
+
+```powershell
+$env:TASKFLOW_IMAGE="ghcr.io/estevamtws/projeto-final-devops:latest"
+docker compose pull
+docker compose up -d --force-recreate
+Invoke-RestMethod http://localhost:8080/api/version
+```
+
+6. Rollback para a imagem anterior (substituir `<SHA_ANTERIOR>` por uma tag SHA listada em Packages):
+
+```powershell
+docker pull ghcr.io/estevamtws/projeto-final-devops:<SHA_ANTERIOR>
+$env:TASKFLOW_IMAGE="ghcr.io/estevamtws/projeto-final-devops:<SHA_ANTERIOR>"
+docker compose up -d --force-recreate
+Invoke-RestMethod http://localhost:8080/api/version
+Invoke-RestMethod http://localhost:8080/api/tasks
+```
+
+7. Voltar à imagem local e encerrar:
+
+```powershell
+Remove-Item Env:TASKFLOW_IMAGE
+docker compose up -d --force-recreate
+docker compose down
+```
+
+## Configurações manuais no GitHub
+
+1. **Proteção da `main`** (Settings → Branches → Add rule para `main`): exigir Pull Request antes do merge e exigir os status checks `CI - Build, testes e artefato`, `Segurança / Dependências NuGet vulneráveis` e `Segurança / Imagem Docker (Trivy)` (aparecem na lista após a primeira execução).
+2. **Visibilidade do pacote**: após a primeira publicação, em *Packages* → `projeto-final-devops` → *Package settings* → *Change visibility* → **Public**, para permitir `docker pull` sem login. (Alternativa: `docker login ghcr.io` com um token pessoal com escopo `read:packages`.)
+3. **Dependabot**: em Settings → Code security, manter *Dependabot alerts* e *security updates* habilitados.
+
+Nenhum secret adicional é necessário: o pipeline usa apenas o `GITHUB_TOKEN`.
+
+## Evidências
+
+| Evidência | Link |
+| --- | --- |
+| Execução do CI com falha (`feature/demo-failure`) | _a preencher_ |
+| Execução do CI corrigida (`feature/demo-failure`) | _a preencher_ |
+| Pull Request para `main` | _a preencher_ |
+| Execução CI/CD completa na `main` (CI → Segurança → CD) | _a preencher_ |
+| Relatório do Trivy (artefato `trivy-reports`) | _a preencher_ |
+| Pacote no GHCR (tags `latest` e SHA) | _a preencher_ |
+| Rollback (`/api/version` antes/depois) | _a preencher_ |
