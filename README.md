@@ -298,7 +298,7 @@ dotnet test
 
 ```powershell
 git checkout main
-git checkout main
+git pull
 git checkout -b feature/demo-failure
 .\scripts\demo-failure.ps1
 dotnet test
