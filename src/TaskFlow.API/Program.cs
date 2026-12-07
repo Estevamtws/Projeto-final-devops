@@ -49,12 +49,15 @@ app.MapGet("/health", async (HealthCheckService healthChecks, CancellationToken 
         checks = report.Entries.Select(e => new { name = e.Key, status = e.Value.Status.ToString() })
     }, statusCode: report.Status == HealthStatus.Unhealthy ? 503 : 200);
 }).WithName("Health").WithTags("Health").Produces(200).Produces(503);
+app.MapGet("/api/version", () => Results.Ok(AppVersion.Current))
+    .WithName("Version").WithTags("Version").Produces<AppVersion>(200);
 
 try
 {
     await using var scope = app.Services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
-    app.Logger.LogInformation("TaskFlow initialized in {Environment}", app.Environment.EnvironmentName);
+    app.Logger.LogInformation("TaskFlow {Version} (commit {Commit}) initialized in {Environment}",
+        AppVersion.Current.Version, AppVersion.Current.Commit, app.Environment.EnvironmentName);
     await app.RunAsync();
 }
 catch (Exception exception)

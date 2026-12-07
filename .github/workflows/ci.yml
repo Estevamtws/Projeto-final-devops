@@ -1,0 +1,119 @@
+# Pipeline principal do TaskFlow (único workflow disparado por push/PR).
+# Ordem garantida por "needs":
+#   1. CI (este arquivo)  ->  2. Segurança (security.yml)  ->  3. CD (cd.yml, só em push na main)
+# Se qualquer etapa falhar, as seguintes não executam e nenhuma imagem é publicada.
+name: CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+      - "fix/**"
+      - "hotfix/**"
+      - "demo/**"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cicd-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build-test:
+    name: CI - Build, testes e artefato
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      - name: Configurar .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restaurar dependências
+        run: dotnet restore TaskFlow.sln
+
+      - name: Compilar a aplicação (Release)
+        run: dotnet build TaskFlow.sln --configuration Release --no-restore
+
+      - name: Executar testes automatizados
+        run: >
+          dotnet test TaskFlow.sln --configuration Release --no-build
+          --results-directory TestResults
+          --logger "trx;LogFileName=test-results.trx"
+          --logger "html;LogFileName=test-results.html"
+          --logger "console;verbosity=normal"
+
+      - name: Gerar relatório dos testes
+        if: always()
+        run: |
+          TRX=$(find TestResults -name '*.trx' 2>/dev/null | head -n 1)
+          if [ -z "$TRX" ]; then
+            echo "## Testes: nenhum relatório gerado (falha antes da execução)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          COUNTERS=$(grep -o '<Counters [^>]*>' "$TRX")
+          get() { echo "$COUNTERS" | grep -o " $1=\"[0-9]*\"" | grep -o '[0-9]*'; }
+          {
+            echo "## Resultado dos testes automatizados"
+            echo ""
+            echo "| Total | Aprovados | Falhas |"
+            echo "| --- | --- | --- |"
+            echo "| $(get total) | $(get passed) | $(get failed) |"
+            FAILED=$(grep -o '<UnitTestResult [^>]*outcome="Failed"[^>]*>' "$TRX" | grep -o 'testName="[^"]*"' | cut -d'"' -f2)
+            if [ -n "$FAILED" ]; then
+              echo ""
+              echo "### Testes com falha"
+              echo "$FAILED" | sed 's/^/- /'
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload do relatório dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Gerar artefato da aplicação (dotnet publish)
+        run: dotnet publish src/TaskFlow.API/TaskFlow.API.csproj --configuration Release --no-build --output publish
+
+      - name: Upload do artefato da aplicação
+        uses: actions/upload-artifact@v4
+        with:
+          name: taskflow-api-${{ github.sha }}
+          path: publish/
+          if-no-files-found: error
+          retention-days: 14
+
+  security:
+    name: Segurança
+    needs: build-test
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+
+  cd:
+    name: CD
+    needs: [build-test, security]
+    # Somente commits na main (após merge do Pull Request). Branches de feature e PRs nunca publicam.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/cd.yml
+    with:
+      image-id: ${{ needs.security.outputs.image-id }}
+    permissions:
+      contents: read
+      packages: write

@@ -1,0 +1,48 @@
+# Controle de versão e CI
+.git
+.gitignore
+.github/
+
+# Artefatos de compilação e testes
+**/bin/
+**/obj/
+**/TestResults/
+**/publish/
+artifacts/
+coverage/
+tests/
+
+# Bancos SQLite e dados locais
+src/TaskFlow.API/data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+
+# Configurações sensíveis e locais
+.env
+.env.*
+**/appsettings.*.local.json
+**/secrets.json
+*.pfx
+*.pem
+*.key
+
+# Logs, IDE e ferramentas locais
+*.log
+logs/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.tools/
+.validation/
+
+# Arquivos que não fazem parte da imagem
+Dockerfile
+.dockerignore
+compose.yaml
+README.md
+scripts/
+*.tar

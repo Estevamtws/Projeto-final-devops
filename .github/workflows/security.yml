@@ -1,0 +1,141 @@
+# DevSecOps do TaskFlow (workflow reutilizável chamado pelo ci.yml; também pode ser executado manualmente).
+#  - NuGet: falha se houver pacote (direto ou transitivo) com vulnerabilidade High ou Critical.
+#  - Trivy: escaneia o .tar da imagem Docker; HIGH/CRITICAL com correção disponível bloqueiam o pipeline.
+#           HIGH/CRITICAL sem correção disponível são registradas explicitamente (aviso), sem bloquear.
+#  - O .tar aprovado é guardado como artefato e é exatamente o que o cd.yml publica.
+name: Segurança
+
+on:
+  workflow_call:
+    outputs:
+      image-id:
+        description: ID da imagem Docker aprovada pela análise do Trivy
+        value: ${{ jobs.image-scan.outputs.image-id }}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  nuget-audit:
+    name: Dependências NuGet vulneráveis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      - name: Configurar .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restaurar dependências
+        run: dotnet restore TaskFlow.sln
+
+      - name: Listar pacotes vulneráveis (diretos e transitivos)
+        run: |
+          dotnet list TaskFlow.sln package --vulnerable --include-transitive | tee nuget-vulnerabilities.txt
+          dotnet list TaskFlow.sln package --vulnerable --include-transitive --format json > nuget-vulnerabilities.json
+
+      - name: Avaliar severidade (bloqueia High e Critical)
+        run: |
+          BLOCKING=$(jq '[.. | objects | select(has("vulnerabilities")) | .vulnerabilities[]? | select(.severity == "High" or .severity == "Critical")] | length' nuget-vulnerabilities.json)
+          TOTAL=$(jq '[.. | objects | select(has("vulnerabilities")) | .vulnerabilities[]?] | length' nuget-vulnerabilities.json)
+          {
+            echo "## NuGet - dependências vulneráveis"
+            echo "Total encontrado: $TOTAL | High/Critical (bloqueantes): $BLOCKING"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$BLOCKING" -gt 0 ]; then
+            echo "::error::Foram encontradas $BLOCKING vulnerabilidades NuGet High/Critical. Atualize os pacotes listados acima."
+            exit 1
+          fi
+
+      - name: Upload do relatório NuGet
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-audit-report
+          path: nuget-vulnerabilities.*
+          if-no-files-found: warn
+          retention-days: 14
+
+  image-scan:
+    name: Imagem Docker (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      image-id: ${{ steps.build.outputs.image-id }}
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      - name: Construir a imagem Docker
+        id: build
+        run: |
+          docker build --build-arg GIT_SHA="${{ github.sha }}" -t taskflow:ci .
+          docker save taskflow:ci -o taskflow-image.tar
+          IMAGE_ID=$(docker image inspect taskflow:ci --format '{{.Id}}')
+          echo "image-id=$IMAGE_ID" >> "$GITHUB_OUTPUT"
+          echo "Imagem construída: $IMAGE_ID (commit ${{ github.sha }})"
+
+      - name: Escanear a imagem com Trivy (HIGH e CRITICAL)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work "$TRIVY_IMAGE" image \
+            --input taskflow-image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --format json --output trivy-report.json --exit-code 0
+          docker run --rm -v "$PWD:/work" -w /work "$TRIVY_IMAGE" convert \
+            --format table --output trivy-report.txt trivy-report.json
+          cat trivy-report.txt
+
+      - name: Registrar vulnerabilidades sem correção disponível
+        run: |
+          jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? | select((.FixedVersion // "") == "")
+            | "\(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) (\($t))"' trivy-report.json > trivy-unfixed.txt
+          COUNT=$(wc -l < trivy-unfixed.txt)
+          {
+            echo "## Trivy - HIGH/CRITICAL sem correção disponível: $COUNT"
+            if [ "$COUNT" -gt 0 ]; then echo '```'; cat trivy-unfixed.txt; echo '```'; fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$COUNT" -gt 0 ]; then
+            echo "::warning::$COUNT vulnerabilidades HIGH/CRITICAL sem correção disponível (registradas, não bloqueiam)."
+          fi
+
+      - name: Bloquear vulnerabilidades com correção disponível
+        run: |
+          jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? | select((.FixedVersion // "") != "")
+            | "\(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) (\($t))"' trivy-report.json > trivy-fixable.txt
+          COUNT=$(wc -l < trivy-fixable.txt)
+          {
+            echo "## Trivy - HIGH/CRITICAL com correção disponível (bloqueantes): $COUNT"
+            if [ "$COUNT" -gt 0 ]; then echo '```'; cat trivy-fixable.txt; echo '```'; fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$COUNT" -gt 0 ]; then
+            echo "::error::$COUNT vulnerabilidades HIGH/CRITICAL com correção disponível. A imagem NÃO será publicada."
+            exit 1
+          fi
+          echo "Nenhuma vulnerabilidade HIGH/CRITICAL corrigível. Imagem aprovada."
+
+      - name: Upload dos relatórios do Trivy
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-reports
+          path: trivy-*
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Guarda a imagem aprovada apenas quando ela será publicada (push na main).
+      - name: Guardar a imagem aprovada para o CD
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: taskflow-image
+          path: taskflow-image.tar
+          if-no-files-found: error
+          retention-days: 1

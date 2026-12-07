@@ -1,0 +1,66 @@
+# Entrega contínua do TaskFlow (workflow reutilizável chamado pelo ci.yml).
+# Só é chamado em push na main e depois que CI e Segurança foram aprovados.
+# Publica no GHCR exatamente o .tar da imagem que passou pelo Trivy, com as tags:
+#   ghcr.io/estevamtws/projeto-final-devops:latest
+#   ghcr.io/estevamtws/projeto-final-devops:<SHA completo do commit>
+name: CD
+
+on:
+  workflow_call:
+    inputs:
+      image-id:
+        description: ID da imagem aprovada pela análise de segurança
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publicar imagem no GHCR
+    # Proteção extra: mesmo se chamado de outra forma, só publica a partir da main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Baixar a imagem aprovada pela análise de segurança
+        uses: actions/download-artifact@v4
+        with:
+          name: taskflow-image
+
+      - name: Carregar a imagem e conferir que é a mesma escaneada
+        run: |
+          docker load -i taskflow-image.tar
+          LOADED=$(docker image inspect taskflow:ci --format '{{.Id}}')
+          echo "Esperado: ${{ inputs.image-id }}"
+          echo "Carregado: $LOADED"
+          if [ "$LOADED" != "${{ inputs.image-id }}" ]; then
+            echo "::error::A imagem carregada não corresponde à imagem aprovada."
+            exit 1
+          fi
+
+      - name: Definir nome da imagem (minúsculas)
+        run: echo "IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: Autenticar no GHCR com GITHUB_TOKEN
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Publicar tags latest e SHA do commit
+        run: |
+          docker tag taskflow:ci "$IMAGE_NAME:latest"
+          docker tag taskflow:ci "$IMAGE_NAME:${{ github.sha }}"
+          docker push "$IMAGE_NAME:${{ github.sha }}"
+          docker push "$IMAGE_NAME:latest"
+          {
+            echo "## Imagem publicada"
+            echo "- \`$IMAGE_NAME:latest\`"
+            echo "- \`$IMAGE_NAME:${{ github.sha }}\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Encerrar sessão no GHCR
+        if: always()
+        run: docker logout ghcr.io

@@ -65,7 +65,8 @@ public class TaskService(AppDbContext db, ILogger<TaskService> logger, TimeProvi
             throw new ServiceException(409, "Task is already completed.");
         }
         logger.LogInformation("Task {TaskId} completed", id);
-        return Map(await FindAsync(id, ct));
+        // ExecuteUpdate bypasses the change tracker; read the persisted row, not a cached entity.
+        return Map(await db.Tasks.AsNoTracking().SingleAsync(x => x.Id == id, ct));
     }
 
     public async Task DeleteAsync(int id, CancellationToken ct)

@@ -1,0 +1,28 @@
+# TaskFlow — execução local com Docker Compose.
+# Imagem padrão: taskflow:local (gerada com "docker build -t taskflow:local .").
+# Para usar uma imagem publicada no GHCR (deploy/rollback), defina TASKFLOW_IMAGE:
+#   PowerShell: $env:TASKFLOW_IMAGE="ghcr.io/estevamtws/projeto-final-devops:latest"
+#   Bash:       export TASKFLOW_IMAGE=ghcr.io/estevamtws/projeto-final-devops:latest
+# Nenhum arquivo .env é necessário: todas as variáveis possuem valor padrão.
+name: taskflow
+
+services:
+  api:
+    image: ${TASKFLOW_IMAGE:-taskflow:local}
+    container_name: taskflow-api
+    ports:
+      - "${TASKFLOW_PORT:-8080}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__DefaultConnection: ${TASKFLOW_CONNECTION_STRING:-Data Source=/data/taskflow.db}
+      Swagger__Enabled: ${SWAGGER_ENABLED:-true}
+      Logging__LogLevel__Default: ${LOG_LEVEL:-Information}
+    volumes:
+      - taskflow-data:/data
+    restart: unless-stopped
+
+volumes:
+  # Volume nomeado: o banco SQLite sobrevive a "docker compose up -d --force-recreate"
+  # e a "docker compose down". Apenas "docker compose down -v" apaga os dados.
+  taskflow-data:
