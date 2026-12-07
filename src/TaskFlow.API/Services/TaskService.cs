@@ -25,7 +25,7 @@ public class TaskService(AppDbContext db, ILogger<TaskService> logger, TimeProvi
     {
         var title = ValidateFields(request.Title, request.Description, request.Priority);
         var item = new TaskItem { Title = title, Description = request.Description,
-            Priority = request.Priority, Status = TaskStatus.Pending, CreatedAt = UtcNow() };
+            Priority = request.Priority, Status = TaskStatus.InProgress, CreatedAt = UtcNow() };
         db.Tasks.Add(item);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Task {TaskId} created", item.Id);
