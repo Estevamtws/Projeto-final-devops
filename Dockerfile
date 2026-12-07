@@ -20,7 +20,7 @@ RUN dotnet publish src/TaskFlow.API/TaskFlow.API.csproj \
     && mkdir -p /data
 
 # ---------- Etapa 2: runtime (ASP.NET Core 10) ----------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 ARG GIT_SHA=""
 LABEL org.opencontainers.image.title="TaskFlow API" \
       org.opencontainers.image.source="https://github.com/Estevamtws/Projeto-final-devops" \
